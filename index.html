@@ -1,0 +1,2026 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>ディープ・フロンティア（仮）- プロトタイプ</title>
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; }
+  html, body {
+    width:100%; height:100%; overflow:hidden;
+    background:#04263d;
+    font-family:'Hiragino Sans','Yu Gothic',sans-serif;
+    touch-action:none;
+  }
+  #gameCanvas { display:block; width:100vw; height:100vh; }
+
+  /* ===== デバッグ表示 ===== */
+  #debugPanel {
+    position:fixed; top:10px; left:10px;
+    background:rgba(0,20,30,0.55);
+    color:#8ff0ff;
+    font-size:12px;
+    line-height:1.6;
+    padding:10px 14px;
+    border-radius:10px;
+    border:1px solid rgba(140,240,255,0.35);
+    pointer-events:none;
+    z-index:20;
+    min-width:150px;
+    backdrop-filter: blur(2px);
+  }
+  #debugPanel .state {
+    font-size:15px;
+    font-weight:bold;
+    color:#ffffff;
+    text-shadow:0 0 6px rgba(80,220,255,0.8);
+  }
+
+  /* ===== 移動用ジョイスティック(演出) ===== */
+  #joystickBase {
+    position:fixed; width:110px; height:110px; border-radius:50%;
+    border:3px solid rgba(255,255,255,0.35);
+    background:rgba(255,255,255,0.08);
+    display:none;
+    z-index:15;
+    pointer-events:none;
+  }
+  #joystickStick {
+    position:absolute; width:46px; height:46px; border-radius:50%;
+    background:rgba(255,255,255,0.55);
+    top:32px; left:32px;
+    box-shadow:0 0 10px rgba(255,255,255,0.4);
+  }
+
+  /* ===== 釣りボタン ===== */
+  #fishBtn {
+    position:fixed; right:26px; bottom:36px;
+    width:96px; height:96px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #ffe27a, #e8a13a 70%, #c07d1d);
+    border:4px solid #fff6d8;
+    box-shadow:0 6px 14px rgba(0,0,0,0.45), inset 0 -4px 8px rgba(0,0,0,0.2);
+    color:#40260a;
+    font-size:14px;
+    font-weight:bold;
+    display:flex; align-items:center; justify-content:center;
+    text-align:center;
+    z-index:20;
+    transition:transform 0.08s;
+  }
+  #fishBtn.active {
+    background:radial-gradient(circle at 35% 30%, #ff8a6a, #e14e2e 70%, #a5341a);
+    color:#fff2ea;
+  }
+  #fishBtn.bite {
+    animation:bitePulse 0.4s infinite alternate;
+  }
+  @keyframes bitePulse {
+    from { transform:scale(1); box-shadow:0 0 0 rgba(255,60,30,0.6); }
+    to   { transform:scale(1.12); box-shadow:0 0 26px rgba(255,90,30,0.9); }
+  }
+  #fishBtn:active { transform:scale(0.94); }
+
+  /* ===== メッセージトースト ===== */
+  #toast {
+    position:fixed; top:22%; left:50%;
+    transform:translate(-50%,-50%) scale(0.8);
+    color:#fff; font-size:22px; font-weight:bold;
+    text-shadow:0 2px 6px rgba(0,0,0,0.6);
+    background:rgba(0,0,0,0.35);
+    padding:10px 22px; border-radius:12px;
+    opacity:0; pointer-events:none; z-index:30;
+    transition:opacity 0.25s, transform 0.25s;
+  }
+  #toast.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+
+  #hint {
+    position:fixed; bottom:10px; left:10px;
+    color:rgba(255,255,255,0.6); font-size:11px;
+    z-index:20; pointer-events:none;
+    max-width:200px; line-height:1.5;
+  }
+
+  /* ===== ミニマップ ===== */
+  #minimapWrap {
+    position:fixed; top:14px; right:14px;
+    width:130px; height:130px; border-radius:50%;
+    overflow:hidden; z-index:20;
+    border:3px solid rgba(255,255,255,0.55);
+    box-shadow:0 4px 14px rgba(0,0,0,0.45);
+    background:#0f6d9c;
+  }
+  #minimapCanvas { width:100%; height:100%; display:block; }
+  #minimapLabel {
+    position:absolute; top:16px; left:50%; transform:translateX(-50%);
+    color:#fff; font-size:10px; font-weight:bold;
+    text-shadow:0 1px 3px rgba(0,0,0,0.7); pointer-events:none;
+  }
+
+  /* ===== マップボタン ===== */
+  #mapBtn {
+    position:fixed; top:152px; right:14px; z-index:20;
+    background:rgba(0,20,30,0.6); color:#fff;
+    border:1px solid rgba(255,255,255,0.4); border-radius:20px;
+    padding:8px 14px; font-size:12px; font-weight:bold;
+    display:flex; align-items:center; gap:6px;
+  }
+  #mapBtn .key {
+    background:rgba(255,255,255,0.25); padding:1px 6px;
+    border-radius:4px; font-size:10px;
+  }
+
+  /* ===== 全体マップ(オーバーレイ) ===== */
+  #mapOverlay {
+    position:fixed; inset:0; background:rgba(2,20,30,0.82);
+    z-index:40; display:none; align-items:center; justify-content:center;
+  }
+  #mapOverlay.show { display:flex; }
+  #mapOverlayInner {
+    position:relative;
+    width:min(88vw, 520px); height:min(88vw, 520px);
+    background:#0b527c; border-radius:16px;
+    border:3px solid rgba(255,255,255,0.35);
+    box-shadow:0 10px 40px rgba(0,0,0,0.6);
+  }
+  #fullMapCanvas { width:100%; height:100%; display:block; border-radius:13px; }
+  #mapTitle {
+    position:absolute; top:10px; left:16px;
+    color:#fff; font-size:13px; font-weight:bold;
+    text-shadow:0 1px 3px rgba(0,0,0,0.6); pointer-events:none;
+  }
+  #mapCloseBtn {
+    position:absolute; top:-16px; right:-16px;
+    width:36px; height:36px; border-radius:50%;
+    background:#e8503a; color:#fff; border:3px solid #fff;
+    font-size:18px; font-weight:bold;
+    display:flex; align-items:center; justify-content:center;
+    z-index:41;
+  }
+
+  /* ===== ステータスバー(Lv/EXP/所持金) ===== */
+  #statusBar {
+    position:fixed; top:10px; left:50%; transform:translateX(-50%);
+    display:flex; align-items:center; gap:8px;
+    background:rgba(0,20,30,0.6);
+    border:1px solid rgba(255,255,255,0.3);
+    border-radius:22px; padding:6px 14px 6px 6px;
+    z-index:20; box-shadow:0 4px 12px rgba(0,0,0,0.35);
+  }
+  #lvBadge {
+    background:linear-gradient(180deg,#ffe27a,#e8a13a);
+    color:#40260a; font-weight:bold; font-size:12px;
+    padding:5px 10px; border-radius:16px;
+    border:1px solid rgba(255,255,255,0.6);
+    white-space:nowrap;
+  }
+  #expBarWrap {
+    position:relative; width:120px; height:14px;
+    background:rgba(255,255,255,0.18);
+    border-radius:8px; overflow:hidden;
+    border:1px solid rgba(255,255,255,0.35);
+  }
+  #expBarFill {
+    height:100%; width:0%;
+    background:linear-gradient(90deg,#7fe6ff,#4ab8ff);
+    transition:width 0.35s ease;
+  }
+  #expText {
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-size:9px; color:#fff; font-weight:bold;
+    text-shadow:0 1px 2px rgba(0,0,0,0.7);
+  }
+  #goldBadge {
+    color:#ffe27a; font-size:12px; font-weight:bold;
+    white-space:nowrap; text-shadow:0 1px 2px rgba(0,0,0,0.6);
+  }
+
+  /* ===== レベルアップ演出 ===== */
+  #levelUpToast {
+    position:fixed; top:38%; left:50%;
+    transform:translate(-50%,-50%) scale(0.5);
+    text-align:center; opacity:0; pointer-events:none; z-index:35;
+    transition:opacity 0.3s, transform 0.3s;
+  }
+  #levelUpToast.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  #levelUpToast .title {
+    font-size:30px; font-weight:900; letter-spacing:2px;
+    background:linear-gradient(180deg,#fff6d0,#ffd75e 55%,#ff9d3d);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    text-shadow:0 3px 0 rgba(120,60,0,0.5), 0 0 22px rgba(255,210,90,0.9);
+    filter:drop-shadow(0 0 10px rgba(255,200,80,0.8));
+  }
+  #levelUpToast .lv {
+    display:block; margin-top:2px;
+    font-size:22px; font-weight:bold; color:#fff;
+    text-shadow:0 0 10px rgba(90,220,255,0.9);
+  }
+
+  /* ===== ショップ入店プロンプト ===== */
+  #shopPrompt {
+    position:fixed; left:50%; bottom:150px; transform:translate(-50%,10px);
+    background:rgba(0,20,30,0.72); color:#fff;
+    padding:9px 16px; border-radius:20px;
+    font-size:13px; font-weight:bold;
+    border:1px solid rgba(255,255,255,0.4);
+    z-index:22; opacity:0; pointer-events:none;
+    transition:opacity 0.2s, transform 0.2s;
+    white-space:nowrap;
+  }
+  #shopPrompt.show { opacity:1; transform:translate(-50%,0); pointer-events:auto; }
+  #shopPrompt .icon { font-size:15px; margin-right:2px; }
+  #shopPrompt .key {
+    background:rgba(255,255,255,0.25); padding:1px 6px;
+    border-radius:4px; font-size:10px; margin-left:4px;
+  }
+  #shopPrompt.locked { background:rgba(70,20,10,0.78); border-color:rgba(255,140,100,0.5); }
+
+  /* ===== ショップモーダル ===== */
+  #shopModal {
+    position:fixed; inset:0; background:rgba(2,20,30,0.82);
+    z-index:45; display:none; align-items:center; justify-content:center;
+  }
+  #shopModal.show { display:flex; }
+  #shopModalInner {
+    position:relative; width:min(90vw,380px); max-height:80vh; overflow-y:auto;
+    background:#0e3c56; border-radius:16px;
+    border:3px solid rgba(255,255,255,0.35);
+    box-shadow:0 10px 40px rgba(0,0,0,0.6);
+    padding:20px 18px 18px;
+  }
+  #shopModalTitle {
+    color:#fff; font-size:17px; font-weight:bold; margin-bottom:4px;
+    display:flex; align-items:center; gap:6px;
+  }
+  #shopModalDesc { color:rgba(255,255,255,0.7); font-size:12px; margin-bottom:14px; }
+  #shopModalBody { display:flex; flex-direction:column; gap:10px; }
+  .shopRow {
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.15);
+    border-radius:10px; padding:10px 12px;
+  }
+  .shopRow .info { color:#fff; font-size:12px; line-height:1.5; }
+  .shopRow .info b { font-size:13px; }
+  .shopRow button {
+    background:linear-gradient(180deg,#ffe27a,#e8a13a);
+    color:#40260a; border:1px solid rgba(255,255,255,0.6);
+    border-radius:10px; padding:8px 12px; font-size:12px; font-weight:bold;
+    white-space:nowrap;
+  }
+  .shopRow button:disabled {
+    background:#666; color:#ccc; opacity:0.6;
+  }
+  #shopModalClose {
+    position:absolute; top:-16px; right:-16px;
+    width:36px; height:36px; border-radius:50%;
+    background:#e8503a; color:#fff; border:3px solid #fff;
+    font-size:18px; font-weight:bold;
+    display:flex; align-items:center; justify-content:center;
+    z-index:46;
+  }
+
+  /* ===== マルチプレイ・バッジ(常時表示) ===== */
+  #mpBadge {
+    position:fixed; top:64px; left:10px; z-index:20;
+    background:rgba(0,20,30,0.6); color:#9ff0b0;
+    border:1px solid rgba(255,255,255,0.35); border-radius:16px;
+    padding:6px 12px; font-size:11px; font-weight:bold;
+    display:flex; align-items:center; gap:5px;
+    max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  #mpBadge.offline { color:rgba(255,255,255,0.55); }
+  #mpBadge .dot {
+    width:7px; height:7px; border-radius:50%;
+    background:currentColor; box-shadow:0 0 6px currentColor;
+    flex:0 0 auto;
+  }
+
+  /* ===== マルチプレイモーダル ===== */
+  #mpModal {
+    position:fixed; inset:0; background:rgba(2,20,30,0.82);
+    z-index:50; display:none; align-items:center; justify-content:center;
+  }
+  #mpModal.show { display:flex; }
+  #mpModalInner {
+    position:relative; width:min(90vw,360px);
+    background:#0e3c56; border-radius:16px;
+    border:3px solid rgba(255,255,255,0.35);
+    box-shadow:0 10px 40px rgba(0,0,0,0.6);
+    padding:22px 18px 18px;
+  }
+  #mpModalTitle { color:#fff; font-size:17px; font-weight:bold; margin-bottom:14px; }
+  #mpModalClose {
+    position:absolute; top:-16px; right:-16px;
+    width:36px; height:36px; border-radius:50%;
+    background:#e8503a; color:#fff; border:3px solid #fff;
+    font-size:18px; font-weight:bold;
+    display:flex; align-items:center; justify-content:center;
+    z-index:51;
+  }
+  #mpModalBody { display:flex; flex-direction:column; gap:12px; }
+  .mpSection {
+    background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.15);
+    border-radius:10px; padding:12px;
+  }
+  .mpSection h4 { color:#ffe27a; font-size:12px; margin-bottom:8px; }
+  .mpBigBtn {
+    width:100%; padding:11px; border-radius:10px; border:1px solid rgba(255,255,255,0.6);
+    background:linear-gradient(180deg,#ffe27a,#e8a13a); color:#40260a;
+    font-size:13px; font-weight:bold;
+  }
+  .mpJoinRow { display:flex; gap:8px; margin-top:8px; }
+  .mpJoinRow input {
+    flex:1; min-width:0; padding:10px; border-radius:8px; border:1px solid rgba(255,255,255,0.4);
+    background:rgba(255,255,255,0.9); font-size:14px; text-align:center; letter-spacing:2px;
+  }
+  .mpJoinRow button {
+    padding:10px 14px; border-radius:8px; border:1px solid rgba(255,255,255,0.6);
+    background:linear-gradient(180deg,#7fe6ff,#2b8fc4); color:#08324a; font-weight:bold; font-size:12px;
+  }
+  #mpRoomCodeBox {
+    text-align:center; padding:10px; margin-top:6px;
+    background:rgba(255,255,255,0.1); border-radius:8px;
+  }
+  #mpRoomCodeBox .code {
+    font-size:26px; font-weight:900; letter-spacing:6px; color:#ffe27a;
+  }
+  #mpPeerList { color:rgba(255,255,255,0.85); font-size:12px; line-height:1.7; }
+  #mpStatusLine { color:rgba(255,255,255,0.65); font-size:11px; min-height:14px; }
+  #mpLeaveBtn {
+    width:100%; padding:9px; border-radius:8px; border:1px solid rgba(255,140,100,0.6);
+    background:rgba(232,80,58,0.85); color:#fff; font-size:12px; font-weight:bold;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="debugPanel">
+  <div class="state" id="stateText">待機中</div>
+  <div>座標: <span id="posText">0, 0</span></div>
+  <div>入力: <span id="inputText">なし</span></div>
+  <div>ボート角度: <span id="angleText">0°</span></div>
+  <div>所持魚: <span id="fishText">0</span></div>
+</div>
+
+<div id="statusBar">
+  <div id="lvBadge">Lv.1</div>
+  <div id="expBarWrap"><div id="expBarFill"></div><div id="expText">0/100</div></div>
+  <div id="goldBadge">💰 0G</div>
+</div>
+
+<div id="hint">PC: WASD/矢印キーで移動、Spaceで釣り、Mでマップ<br>スマホ: 画面スライドで移動、右上ボタンでマップ</div>
+
+<div id="joystickBase"><div id="joystickStick"></div></div>
+<button id="fishBtn">投げる</button>
+<div id="toast"></div>
+
+<div id="minimapWrap">
+  <canvas id="minimapCanvas"></canvas>
+  <div id="minimapLabel">N</div>
+</div>
+<button id="mapBtn">🗺️ マップ <span class="key">M</span></button>
+
+<div id="mapOverlay">
+  <div id="mapOverlayInner">
+    <div id="mapTitle">全体マップ</div>
+    <canvas id="fullMapCanvas"></canvas>
+    <button id="mapCloseBtn">×</button>
+  </div>
+</div>
+
+<div id="levelUpToast">
+  <div class="title">LEVEL UP!</div>
+  <span class="lv">Lv.2</span>
+</div>
+
+<div id="shopPrompt"></div>
+
+<div id="shopModal">
+  <div id="shopModalInner">
+    <div id="shopModalTitle"></div>
+    <div id="shopModalDesc"></div>
+    <div id="shopModalBody"></div>
+    <button id="shopModalClose">×</button>
+  </div>
+</div>
+
+<div id="mpBadge" class="offline"><span class="dot"></span><span id="mpBadgeText">🌐 マルチプレイ: 未接続</span></div>
+
+<div id="mpModal">
+  <div id="mpModalInner">
+    <div id="mpModalTitle">🌐 マルチプレイ</div>
+    <div id="mpModalBody">
+      <div class="mpSection" id="mpHostSection">
+        <h4>部屋をつくる</h4>
+        <button class="mpBigBtn" id="mpHostBtn">ホストになる（部屋を作る）</button>
+      </div>
+      <div class="mpSection" id="mpJoinSection">
+        <h4>部屋に参加する</h4>
+        <div class="mpJoinRow">
+          <input id="mpRoomInput" maxlength="5" inputmode="numeric" placeholder="5桁のコード" />
+          <button id="mpJoinBtn">参加</button>
+        </div>
+      </div>
+      <div class="mpSection" id="mpRoomInfoSection" style="display:none;">
+        <h4>接続中の部屋</h4>
+        <div id="mpRoomCodeBox"><div class="code" id="mpRoomCodeText">-----</div></div>
+        <div id="mpPeerList" style="margin-top:8px;">仲間: 自分のみ</div>
+      </div>
+      <div id="mpStatusLine"></div>
+      <button id="mpLeaveBtn" style="display:none;">部屋から退出</button>
+    </div>
+    <button id="mpModalClose">×</button>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+
+/* =========================================================
+   基本セットアップ
+========================================================= */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// 2.5D(クォータービュー)投影用の縦圧縮率
+const PROJ_Y = 0.62;
+
+function worldToScreen(wx, wy, cam) {
+  const dx = wx - cam.x;
+  const dy = wy - cam.y;
+  return {
+    x: W / 2 + dx,
+    y: H / 2 + dy * PROJ_Y
+  };
+}
+
+/* =========================================================
+   ワールド / 島の配置
+========================================================= */
+const ISLANDS = [
+  { name: 'メインアイランド', x: 0,     y: 0,     radius: 480, type: 'main'  },
+  { name: '孤島A',           x: 1600,  y: -900,  radius: 150, type: 'islet' },
+  { name: '孤島B',           x: -1450, y: 1100,  radius: 120, type: 'islet' },
+  { name: '孤島C',           x: 1150,  y: 1650,  radius: 140, type: 'islet' },
+];
+const BOAT_COLLISION_RADIUS = 20; // ボートと陸地の当たり半径(浅瀬バッファ含む)
+const BOAT_BASE_MAX_SPEED = 210;
+
+/* =========================================================
+   ショップ / 港町
+========================================================= */
+const SHOP_BUILDING_SCALE = 0.6; // 建物シルエットを島の内側に描く縮尺
+const SHOP_INTERACT_RADIUS = 110; // ボートがこの距離内で入店可能
+
+const SHOPS = [
+  {
+    id: 'market', name: '魚市場', unlockLevel: 1,
+    x: 0, y: 540, icon: '🐟', color: '#3f7a52', roofColor: '#2c5a3a',
+    desc: '釣った魚を売ってGを稼げる。'
+  },
+  {
+    id: 'tackle', name: 'つり具店', unlockLevel: 2,
+    x: 360, y: 420, icon: '🎣', color: '#3f6a8a', roofColor: '#2b4c63',
+    desc: 'Gを使って釣り性能を強化できる。'
+  },
+  {
+    id: 'shipyard', name: '造船所', unlockLevel: 3,
+    x: -360, y: 420, icon: '⚓', color: '#8a5a3f', roofColor: '#63402b',
+    desc: 'Gを使ってボートの移動速度を強化できる。'
+  },
+];
+
+/* =========================================================
+   プレイヤー進行状況(レベル・経験値・所持金)
+========================================================= */
+const CATCH_EXP = 18;
+const SELL_PRICE_PER_FISH = 15;
+const SELL_EXP_PER_FISH = 6;
+
+const player = {
+  level: 1,
+  exp: 0,
+  expToNext: 100,
+  gold: 0,
+  fish: 0,
+  upgrades: { hitRate: 0, biteWindow: 0, boatSpeed: 0 }
+};
+
+function expNeeded(level) { return 100 + (level - 1) * 60; }
+function getUpgradeCost(type) { return 50 * (player.upgrades[type] + 1); }
+
+/* =========================================================
+   状態管理
+========================================================= */
+const state = {
+  time: 0,
+  camera: { x: 0, y: 760 },
+  boat: {
+    x: 0, y: 760,           // 拡大したメイン島の南側の海上からスタート
+    vx: 0, vy: 0,
+    angle: -Math.PI / 2,   // 表示上は上向き(画面奥/島の方向)からスタート
+    speed: 0,
+    maxSpeed: 210,         // world units / sec
+  },
+  input: {
+    dx: 0, dy: 0,           // -1〜1 正規化された移動ベクトル
+    active: false,
+    source: 'なし'
+  },
+  fishing: {
+    mode: 'idle',           // idle | casting | waiting | bite | reeling
+    bobber: { x: 0, y: 0 },
+    castTimer: 0,
+    biteTimer: 0
+  }
+};
+
+// 波紋(自分・他プレイヤー共通のワールド空間エフェクト)
+const ripples = [];
+function spawnRipple(x, y, life = 0.9) {
+  ripples.push({ x, y, t: 0, life });
+}
+function updateRipples(dt) {
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    ripples[i].t += dt;
+    if (ripples[i].t >= ripples[i].life) ripples.splice(i, 1);
+  }
+}
+
+const stateText = document.getElementById('stateText');
+const posText = document.getElementById('posText');
+const inputText = document.getElementById('inputText');
+const angleText = document.getElementById('angleText');
+const fishText = document.getElementById('fishText');
+const fishBtn = document.getElementById('fishBtn');
+const toastEl = document.getElementById('toast');
+
+const lvBadgeEl = document.getElementById('lvBadge');
+const expBarFillEl = document.getElementById('expBarFill');
+const expTextEl = document.getElementById('expText');
+const goldBadgeEl = document.getElementById('goldBadge');
+const levelUpToastEl = document.getElementById('levelUpToast');
+const shopPromptEl = document.getElementById('shopPrompt');
+const shopModal = document.getElementById('shopModal');
+const shopModalTitle = document.getElementById('shopModalTitle');
+const shopModalDesc = document.getElementById('shopModalDesc');
+const shopModalBody = document.getElementById('shopModalBody');
+const shopModalClose = document.getElementById('shopModalClose');
+
+function showToast(msg, ms = 1100) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+/* =========================================================
+   EXP / レベルアップ / ステータスUI
+========================================================= */
+function updatePlayerStatusUI() {
+  lvBadgeEl.textContent = `Lv.${player.level}`;
+  const ratio = Math.min(1, player.exp / player.expToNext);
+  expBarFillEl.style.width = `${ratio * 100}%`;
+  expTextEl.textContent = `${player.exp}/${player.expToNext}`;
+  goldBadgeEl.textContent = `💰 ${player.gold}G`;
+  fishText.textContent = String(player.fish);
+}
+
+function addExp(amount) {
+  player.exp += amount;
+  while (player.exp >= player.expToNext) {
+    player.exp -= player.expToNext;
+    player.level += 1;
+    player.expToNext = expNeeded(player.level);
+    triggerLevelUp();
+  }
+  updatePlayerStatusUI();
+}
+
+function triggerLevelUp() {
+  levelUpToastEl.querySelector('.lv').textContent = `Lv.${player.level}`;
+  levelUpToastEl.classList.add('show');
+  clearTimeout(triggerLevelUp._t);
+  triggerLevelUp._t = setTimeout(() => levelUpToastEl.classList.remove('show'), 1800);
+  spawnLevelUpParticles();
+
+  const unlocked = SHOPS.filter(s => s.unlockLevel === player.level);
+  if (unlocked.length) {
+    setTimeout(() => {
+      showToast(`🔓 ${unlocked.map(s => s.name).join('・')}が解放されました！`, 2000);
+    }, 1900);
+  }
+}
+
+// 画面中央に舞う紙吹雪演出(スクリーン座標)
+const levelUpParticles = [];
+
+function spawnLevelUpParticles() {
+  const cx = W / 2, cy = H * 0.32;
+  const colors = ['#ffe27a', '#ff9d3d', '#7fe6ff', '#ffffff', '#ff6a6a'];
+  for (let i = 0; i < 26; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 80 + Math.random() * 160;
+    levelUpParticles.push({
+      x: cx, y: cy,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 60,
+      rot: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 8,
+      size: 4 + Math.random() * 4,
+      color: colors[i % colors.length],
+      t: 0, life: 1.1 + Math.random() * 0.5
+    });
+  }
+}
+
+function updateLevelUpParticles(dt) {
+  for (let i = levelUpParticles.length - 1; i >= 0; i--) {
+    const p = levelUpParticles[i];
+    p.t += dt;
+    if (p.t >= p.life) { levelUpParticles.splice(i, 1); continue; }
+    p.vy += 260 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.rot += p.vr * dt;
+  }
+}
+
+function drawLevelUpParticles() {
+  levelUpParticles.forEach(p => {
+    const alpha = 1 - p.t / p.life;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+    ctx.restore();
+  });
+  ctx.globalAlpha = 1;
+}
+
+
+/* =========================================================
+   キーボード入力 (PC)
+========================================================= */
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Space') { e.preventDefault(); handleFishButton(); }
+  if (e.code === 'KeyE') { handleShopInteraction(); }
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+function getKeyboardVector() {
+  let dx = 0, dy = 0;
+  if (keys['KeyW'] || keys['ArrowUp'])    dy -= 1;
+  if (keys['KeyS'] || keys['ArrowDown'])  dy += 1;
+  if (keys['KeyA'] || keys['ArrowLeft'])  dx -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) dx += 1;
+  return { dx, dy };
+}
+
+/* =========================================================
+   タッチ / マウス ドラッグ操作(移動用ジョイスティック)
+========================================================= */
+const joyBase = document.getElementById('joystickBase');
+const joyStick = document.getElementById('joystickStick');
+const JOY_RADIUS = 55;
+
+let dragPointerId = null;
+let dragOrigin = { x: 0, y: 0 };
+let dragVector = { dx: 0, dy: 0 };
+
+function isOnFishButton(target) {
+  return target === fishBtn;
+}
+
+function dragStart(e) {
+  if (isOnFishButton(e.target)) return;
+  if (dragPointerId !== null) return;
+  dragPointerId = e.pointerId;
+  dragOrigin = { x: e.clientX, y: e.clientY };
+  joyBase.style.display = 'block';
+  joyBase.style.left = (dragOrigin.x - 55) + 'px';
+  joyBase.style.top = (dragOrigin.y - 55) + 'px';
+  joyStick.style.top = '32px';
+  joyStick.style.left = '32px';
+  canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+}
+
+function dragMove(e) {
+  if (dragPointerId !== e.pointerId) return;
+  let dx = e.clientX - dragOrigin.x;
+  let dy = e.clientY - dragOrigin.y;
+  const dist = Math.hypot(dx, dy);
+  const clamped = Math.min(dist, JOY_RADIUS);
+  const angle = Math.atan2(dy, dx);
+  const stickX = Math.cos(angle) * clamped;
+  const stickY = Math.sin(angle) * clamped;
+  joyStick.style.left = (32 + stickX) + 'px';
+  joyStick.style.top = (32 + stickY) + 'px';
+
+  const norm = Math.min(dist / JOY_RADIUS, 1);
+  dragVector.dx = Math.cos(angle) * norm;
+  dragVector.dy = Math.sin(angle) * norm;
+}
+
+function dragEnd(e) {
+  if (dragPointerId !== e.pointerId) return;
+  dragPointerId = null;
+  dragVector = { dx: 0, dy: 0 };
+  joyBase.style.display = 'none';
+}
+
+canvas.addEventListener('pointerdown', dragStart);
+window.addEventListener('pointermove', dragMove);
+window.addEventListener('pointerup', dragEnd);
+window.addEventListener('pointercancel', dragEnd);
+
+/* =========================================================
+   釣りボタン
+========================================================= */
+fishBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  handleFishButton();
+});
+
+function handleFishButton() {
+  const f = state.fishing;
+  if (f.mode === 'idle') {
+    startCasting();
+  } else if (f.mode === 'bite') {
+    reelInSuccess();
+  } else if (f.mode === 'waiting' || f.mode === 'casting') {
+    cancelFishing();
+  }
+}
+
+function startCasting() {
+  const f = state.fishing;
+  f.mode = 'casting';
+  f.castTimer = 0;
+  fishBtn.textContent = '投入中';
+  fishBtn.classList.add('active');
+  fishBtn.classList.remove('bite');
+}
+
+function cancelFishing() {
+  const f = state.fishing;
+  f.mode = 'idle';
+  fishBtn.textContent = '投げる';
+  fishBtn.classList.remove('active', 'bite');
+  showToast('糸を巻き戻した');
+}
+
+function reelInSuccess() {
+  const f = state.fishing;
+  f.mode = 'idle';
+  fishBtn.textContent = '投げる';
+  fishBtn.classList.remove('active', 'bite');
+  player.fish += 1;
+  addExp(CATCH_EXP);
+  showToast(`釣れた！ 🐟 (+${CATCH_EXP}EXP)`, 1300);
+}
+
+function fishEscaped() {
+  const f = state.fishing;
+  f.mode = 'idle';
+  fishBtn.textContent = '投げる';
+  fishBtn.classList.remove('active', 'bite');
+  showToast('逃げられた…', 1000);
+}
+
+/* =========================================================
+   港町ショップ: 入店判定・入退店
+========================================================= */
+state.nearShop = null;
+state.openShopId = null;
+
+function updateShopProximity() {
+  const b = state.boat;
+  let nearest = null, nearestDist = Infinity;
+  SHOPS.forEach(s => {
+    const d = Math.hypot(b.x - s.x, b.y - s.y);
+    if (d < SHOP_INTERACT_RADIUS && d < nearestDist) { nearest = s; nearestDist = d; }
+  });
+  state.nearShop = nearest;
+  updateShopPromptUI();
+}
+
+function updateShopPromptUI() {
+  const s = state.nearShop;
+  if (!s || state.openShopId) { shopPromptEl.classList.remove('show', 'locked'); return; }
+  const unlocked = player.level >= s.unlockLevel;
+  shopPromptEl.classList.add('show');
+  if (unlocked) {
+    shopPromptEl.classList.remove('locked');
+    shopPromptEl.innerHTML = `<span class="icon">${s.icon}</span><b>${s.name}</b> に入店 <span class="key">E</span>`;
+  } else {
+    shopPromptEl.classList.add('locked');
+    shopPromptEl.innerHTML = `🔒 <b>${s.name}</b> は Lv.${s.unlockLevel} で解放！`;
+  }
+}
+
+shopPromptEl.addEventListener('pointerdown', (e) => { e.stopPropagation(); handleShopInteraction(); });
+
+function handleShopInteraction() {
+  const s = state.nearShop;
+  if (!s || state.openShopId) return;
+  if (player.level < s.unlockLevel) {
+    showToast(`🔒 Lv.${s.unlockLevel}で解放されます`, 1300);
+    return;
+  }
+  openShop(s.id);
+}
+
+function openShop(id) {
+  state.openShopId = id;
+  shopModal.classList.add('show');
+  shopPromptEl.classList.remove('show');
+  renderShopModalContent();
+}
+
+function closeShop() {
+  state.openShopId = null;
+  shopModal.classList.remove('show');
+}
+
+shopModalClose.addEventListener('pointerdown', (e) => { e.stopPropagation(); closeShop(); });
+shopModal.addEventListener('pointerdown', (e) => { if (e.target === shopModal) closeShop(); });
+
+function makeShopRow(infoHtml, btnLabel, disabled, onClick) {
+  const row = document.createElement('div');
+  row.className = 'shopRow';
+  const info = document.createElement('div');
+  info.className = 'info';
+  info.innerHTML = infoHtml;
+  const btn = document.createElement('button');
+  btn.textContent = btnLabel;
+  btn.disabled = disabled;
+  btn.addEventListener('pointerdown', (e) => { e.stopPropagation(); onClick(); });
+  row.appendChild(info);
+  row.appendChild(btn);
+  return row;
+}
+
+function renderShopModalContent() {
+  const shop = SHOPS.find(s => s.id === state.openShopId);
+  if (!shop) return;
+  shopModalTitle.innerHTML = `${shop.icon} ${shop.name}`;
+  shopModalDesc.textContent = shop.desc;
+  shopModalBody.innerHTML = '';
+
+  if (shop.id === 'market') {
+    shopModalBody.appendChild(makeShopRow(
+      `所持中の魚: <b>${player.fish}匹</b><br>売却額: ${SELL_PRICE_PER_FISH}G/匹 ・ +${SELL_EXP_PER_FISH}EXP/匹`,
+      '全て売る',
+      player.fish <= 0,
+      sellFish
+    ));
+  } else if (shop.id === 'tackle') {
+    shopModalBody.appendChild(makeShopRow(
+      `ヒット率アップ Lv.${player.upgrades.hitRate}/3<br>アタリまでの待ち時間を短縮`,
+      player.upgrades.hitRate >= 3 ? 'MAX' : `${getUpgradeCost('hitRate')}Gで強化`,
+      player.upgrades.hitRate >= 3 || player.gold < getUpgradeCost('hitRate'),
+      () => purchaseUpgrade('hitRate')
+    ));
+    shopModalBody.appendChild(makeShopRow(
+      `アタリ時間延長 Lv.${player.upgrades.biteWindow}/3<br>タイミング成功の猶予が伸びる`,
+      player.upgrades.biteWindow >= 3 ? 'MAX' : `${getUpgradeCost('biteWindow')}Gで強化`,
+      player.upgrades.biteWindow >= 3 || player.gold < getUpgradeCost('biteWindow'),
+      () => purchaseUpgrade('biteWindow')
+    ));
+  } else if (shop.id === 'shipyard') {
+    shopModalBody.appendChild(makeShopRow(
+      `移動速度アップ Lv.${player.upgrades.boatSpeed}/3<br>ボートの最高速度が上がる`,
+      player.upgrades.boatSpeed >= 3 ? 'MAX' : `${getUpgradeCost('boatSpeed')}Gで強化`,
+      player.upgrades.boatSpeed >= 3 || player.gold < getUpgradeCost('boatSpeed'),
+      () => purchaseUpgrade('boatSpeed')
+    ));
+  }
+}
+
+function sellFish() {
+  if (player.fish <= 0) { showToast('売る魚がありません'); return; }
+  const count = player.fish;
+  const goldGain = count * SELL_PRICE_PER_FISH;
+  const expGain = count * SELL_EXP_PER_FISH;
+  player.gold += goldGain;
+  player.fish = 0;
+  addExp(expGain);
+  showToast(`🐟×${count} 売却！ +${goldGain}G`, 1300);
+  renderShopModalContent();
+}
+
+function purchaseUpgrade(type) {
+  const cost = getUpgradeCost(type);
+  if (player.upgrades[type] >= 3) { showToast('これ以上強化できません'); return; }
+  if (player.gold < cost) { showToast('Gが足りません'); return; }
+  player.gold -= cost;
+  player.upgrades[type] += 1;
+  if (type === 'boatSpeed') {
+    state.boat.maxSpeed = BOAT_BASE_MAX_SPEED + player.upgrades.boatSpeed * 25;
+  }
+  updatePlayerStatusUI();
+  showToast(`強化成功！ (Lv.${player.upgrades[type]})`, 1200);
+  renderShopModalContent();
+}
+
+/* =========================================================
+   マルチプレイ(PeerJSによるP2P通信)
+========================================================= */
+const myPlayerName = `プレイヤー${Math.floor(1000 + Math.random() * 9000)}`;
+const REMOTE_COLORS = ['#d1495b', '#5b8a72', '#7b6fd1', '#d19a3d', '#3d9bd1', '#c25ec2'];
+
+let mpActive = false;
+let isHost = false;
+let myId = null;
+let roomCode = null;
+let hostPeer = null;   // ホスト側のPeerオブジェクト
+let guestPeer = null;  // ゲスト側のPeerオブジェクト
+let hostConn = null;   // ゲスト→ホストへのDataConnection
+let mpSendTimer = 0;
+const connections = new Map();   // ホスト側: guestPeerId -> DataConnection
+const remotePlayers = new Map(); // peerId -> リモートプレイヤー情報
+
+const mpBadge = document.getElementById('mpBadge');
+const mpBadgeText = document.getElementById('mpBadgeText');
+const mpModal = document.getElementById('mpModal');
+const mpModalClose = document.getElementById('mpModalClose');
+const mpHostBtn = document.getElementById('mpHostBtn');
+const mpJoinBtn = document.getElementById('mpJoinBtn');
+const mpRoomInput = document.getElementById('mpRoomInput');
+const mpHostSection = document.getElementById('mpHostSection');
+const mpJoinSection = document.getElementById('mpJoinSection');
+const mpRoomInfoSection = document.getElementById('mpRoomInfoSection');
+const mpRoomCodeText = document.getElementById('mpRoomCodeText');
+const mpPeerList = document.getElementById('mpPeerList');
+const mpStatusLine = document.getElementById('mpStatusLine');
+const mpLeaveBtn = document.getElementById('mpLeaveBtn');
+
+function generateRoomCode() { return String(Math.floor(10000 + Math.random() * 90000)); }
+function setMpStatus(msg) { mpStatusLine.textContent = msg || ''; }
+function colorFromId(id) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return REMOTE_COLORS[h % REMOTE_COLORS.length];
+}
+
+mpBadge.addEventListener('pointerdown', (e) => { e.stopPropagation(); mpModal.classList.add('show'); });
+mpModalClose.addEventListener('pointerdown', (e) => { e.stopPropagation(); mpModal.classList.remove('show'); });
+mpModal.addEventListener('pointerdown', (e) => { if (e.target === mpModal) mpModal.classList.remove('show'); });
+mpRoomInput.addEventListener('input', () => {
+  mpRoomInput.value = mpRoomInput.value.replace(/\D/g, '').slice(0, 5);
+});
+
+function startHost() {
+  if (mpActive) return;
+  if (typeof Peer === 'undefined') { setMpStatus('PeerJSの読み込みに失敗しました(通信環境を確認してください)'); return; }
+  roomCode = generateRoomCode();
+  setMpStatus('部屋を作成中…');
+  hostPeer = new Peer('df5-' + roomCode, { debug: 0 });
+  hostPeer.on('open', (id) => {
+    isHost = true; mpActive = true; myId = id;
+    showRoomInfoUI();
+    setMpStatus('部屋を公開しました。コードを友達に共有しよう！');
+    updateUrlWithRoom(roomCode);
+    updateMpBadge();
+  });
+  hostPeer.on('connection', (conn) => setupHostConnection(conn));
+  hostPeer.on('error', (err) => setMpStatus('接続エラー: ' + (err && err.type ? err.type : err)));
+}
+
+function setupHostConnection(conn) {
+  conn.on('open', () => {
+    connections.set(conn.peer, conn);
+    updatePeerListUI();
+  });
+  conn.on('data', (data) => handleIncomingData(data));
+  conn.on('close', () => {
+    connections.delete(conn.peer);
+    remotePlayers.delete(conn.peer);
+    broadcastToGuests({ type: 'leave', id: conn.peer }, conn.peer);
+    updatePeerListUI();
+  });
+}
+
+function startGuest(code) {
+  if (mpActive) return;
+  if (typeof Peer === 'undefined') { setMpStatus('PeerJSの読み込みに失敗しました(通信環境を確認してください)'); return; }
+  roomCode = code;
+  setMpStatus('部屋に接続中…');
+  guestPeer = new Peer({ debug: 0 });
+  guestPeer.on('open', (id) => {
+    myId = id;
+    hostConn = guestPeer.connect('df5-' + roomCode, { reliable: false });
+    hostConn.on('open', () => {
+      mpActive = true; isHost = false;
+      showRoomInfoUI();
+      setMpStatus('接続しました！');
+      updateUrlWithRoom(roomCode);
+      updateMpBadge();
+    });
+    hostConn.on('data', (data) => handleIncomingData(data));
+    hostConn.on('close', () => {
+      setMpStatus('ホストとの接続が切れました');
+      leaveMultiplayer();
+    });
+  });
+  guestPeer.on('error', () => setMpStatus('接続エラー: 部屋が見つかりません'));
+}
+
+mpHostBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); startHost(); });
+mpJoinBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  const code = mpRoomInput.value.trim();
+  if (code.length !== 5) { setMpStatus('5桁のコードを入力してください'); return; }
+  startGuest(code);
+});
+mpLeaveBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); leaveMultiplayer(); });
+
+function broadcastToGuests(data, excludeId) {
+  connections.forEach((conn, id) => {
+    if (id !== excludeId && conn.open) conn.send(data);
+  });
+}
+
+function handleIncomingData(data) {
+  if (!data || !data.id) return;
+  if (data.type === 'state') {
+    upsertRemotePlayer(data);
+    if (isHost) broadcastToGuests(data, data.id);
+  } else if (data.type === 'leave') {
+    remotePlayers.delete(data.id);
+    if (isHost) broadcastToGuests(data, data.id);
+    updatePeerListUI();
+  }
+}
+
+function upsertRemotePlayer(data) {
+  let rp = remotePlayers.get(data.id);
+  if (!rp) {
+    rp = {
+      id: data.id, color: colorFromId(data.id),
+      x: data.x, y: data.y, angle: data.angle,
+      renderX: data.x, renderY: data.y, renderAngle: data.angle,
+      prevFishingMode: data.fishingMode
+    };
+    remotePlayers.set(data.id, rp);
+  }
+  rp.name = data.name;
+  rp.level = data.level;
+  rp.x = data.x; rp.y = data.y; rp.angle = data.angle;
+  rp.bx = data.bx; rp.by = data.by;
+  rp.lastUpdate = performance.now();
+
+  // 相手の釣り状態が変化した瞬間に演出(波紋)を同期
+  if (data.fishingMode !== rp.prevFishingMode) {
+    if (data.fishingMode === 'waiting') spawnRipple(data.bx, data.by, 0.9);
+    if (data.fishingMode === 'bite') spawnRipple(data.bx, data.by, 0.5);
+  }
+  rp.prevFishingMode = data.fishingMode;
+  rp.fishingMode = data.fishingMode;
+
+  updatePeerListUI();
+}
+
+function sendState() {
+  if (!mpActive) return;
+  const payload = {
+    type: 'state', id: myId, name: myPlayerName, level: player.level,
+    x: state.boat.x, y: state.boat.y, angle: state.boat.angle,
+    fishingMode: state.fishing.mode,
+    bx: state.fishing.bobber.x, by: state.fishing.bobber.y
+  };
+  if (isHost) broadcastToGuests(payload, null);
+  else if (hostConn && hostConn.open) hostConn.send(payload);
+}
+
+function updateMultiplayer(dt) {
+  if (mpActive) {
+    mpSendTimer -= dt;
+    if (mpSendTimer <= 0) { sendState(); mpSendTimer = 0.15; }
+  }
+  const now = performance.now();
+  let changed = false;
+  remotePlayers.forEach((rp, id) => {
+    if (now - rp.lastUpdate > 6000) { remotePlayers.delete(id); changed = true; return; }
+    const lerp = Math.min(1, dt * 8);
+    rp.renderX += (rp.x - rp.renderX) * lerp;
+    rp.renderY += (rp.y - rp.renderY) * lerp;
+    let da = rp.angle - rp.renderAngle;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    rp.renderAngle += da * lerp;
+  });
+  if (changed) updatePeerListUI();
+}
+
+function showRoomInfoUI() {
+  mpHostSection.style.display = 'none';
+  mpJoinSection.style.display = 'none';
+  mpRoomInfoSection.style.display = 'block';
+  mpRoomCodeText.textContent = roomCode;
+  mpLeaveBtn.style.display = 'block';
+  updatePeerListUI();
+}
+
+function updatePeerListUI() {
+  const names = Array.from(remotePlayers.values()).map(rp => `${rp.name}(Lv.${rp.level})`);
+  mpPeerList.textContent = names.length ? `仲間: 自分, ${names.join(', ')}` : '仲間: 自分のみ';
+  updateMpBadge();
+}
+
+function updateMpBadge() {
+  if (!mpActive) {
+    mpBadge.classList.add('offline');
+    mpBadgeText.textContent = '🌐 マルチプレイ: 未接続';
+    return;
+  }
+  mpBadge.classList.remove('offline');
+  const total = remotePlayers.size + 1;
+  mpBadgeText.textContent = isHost
+    ? `🌐 ホスト中 [${roomCode}] ・ ${total}人`
+    : `🌐 接続中 [${roomCode}] ・ ${total}人`;
+}
+
+function leaveMultiplayer() {
+  try {
+    if (isHost) {
+      broadcastToGuests({ type: 'leave', id: myId }, null);
+      connections.forEach(c => c.close());
+      connections.clear();
+      if (hostPeer) hostPeer.destroy();
+    } else {
+      if (hostConn) hostConn.close();
+      if (guestPeer) guestPeer.destroy();
+    }
+  } catch (e) { /* noop */ }
+  mpActive = false; isHost = false; myId = null; roomCode = null;
+  hostPeer = null; guestPeer = null; hostConn = null;
+  remotePlayers.clear();
+  mpHostSection.style.display = 'block';
+  mpJoinSection.style.display = 'block';
+  mpRoomInfoSection.style.display = 'none';
+  mpLeaveBtn.style.display = 'none';
+  setMpStatus('退出しました');
+  updateMpBadge();
+}
+
+function updateUrlWithRoom(code) {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', code);
+    window.history.replaceState({}, '', url);
+  } catch (e) { /* noop */ }
+}
+
+// URLパラメータ(?room=83921)で指定された部屋に自動参加
+(function autoJoinFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const room = params.get('room');
+    if (room && /^\d{5}$/.test(room)) {
+      mpRoomInput.value = room;
+      setMpStatus('URLのコードで自動接続中…');
+      setTimeout(() => startGuest(room), 300);
+    }
+  } catch (e) { /* noop */ }
+})();
+
+/* =========================================================
+   更新処理
+========================================================= */
+let lastTs = performance.now();
+
+function update(ts) {
+  const dt = Math.min((ts - lastTs) / 1000, 0.05);
+  lastTs = ts;
+  state.time += dt;
+
+  updateInput();
+  updateBoat(dt);
+  updateFishing(dt);
+  updateCamera(dt);
+  updateShopProximity();
+  updateLevelUpParticles(dt);
+  updateRipples(dt);
+  updateMultiplayer(dt);
+  updateDebugUI();
+
+  render();
+  requestAnimationFrame(update);
+}
+
+function updateInput() {
+  const kb = getKeyboardVector();
+  let dx = kb.dx, dy = kb.dy;
+  let source = 'なし';
+
+  if (dx !== 0 || dy !== 0) {
+    source = 'キーボード';
+  } else if (dragVector.dx !== 0 || dragVector.dy !== 0) {
+    dx = dragVector.dx; dy = dragVector.dy;
+    source = 'タッチ/ドラッグ';
+  }
+
+  const len = Math.hypot(dx, dy);
+  if (len > 1) { dx /= len; dy /= len; }
+
+  state.input.dx = dx;
+  state.input.dy = dy;
+  state.input.active = len > 0.05;
+  state.input.source = source;
+}
+
+// 島(陸地)との当たり判定: めり込まないよう境界に押し戻し、陸方向の速度成分を消す
+function resolveIslandCollision() {
+  const b = state.boat;
+  ISLANDS.forEach(isl => {
+    const dx = b.x - isl.x;
+    const dy = b.y - isl.y;
+    const dist = Math.hypot(dx, dy);
+    const minDist = isl.radius + BOAT_COLLISION_RADIUS;
+    if (dist < minDist) {
+      const nx = dist === 0 ? 1 : dx / dist;
+      const ny = dist === 0 ? 0 : dy / dist;
+      b.x = isl.x + nx * minDist;
+      b.y = isl.y + ny * minDist;
+      // 陸に向かう速度成分だけ打ち消し、岸に沿って滑らせる
+      const inward = b.vx * nx + b.vy * ny;
+      if (inward < 0) {
+        b.vx -= inward * nx;
+        b.vy -= inward * ny;
+      }
+    }
+  });
+}
+
+function updateBoat(dt) {
+  const b = state.boat;
+  const inp = state.input;
+
+  const accel = 620;
+  const drag = 3.2;
+
+  if (inp.active) {
+    b.vx += inp.dx * accel * dt;
+    b.vy += inp.dy * accel * dt;
+  }
+  // 抵抗(慣性のある滑らかな動き)
+  b.vx -= b.vx * drag * dt;
+  b.vy -= b.vy * drag * dt;
+
+  const speed = Math.hypot(b.vx, b.vy);
+  if (speed > b.maxSpeed) {
+    b.vx = (b.vx / speed) * b.maxSpeed;
+    b.vy = (b.vy / speed) * b.maxSpeed;
+  }
+
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+  resolveIslandCollision();
+  b.speed = Math.hypot(b.vx, b.vy);
+
+  // 進行方向へ向きをなめらかに追従
+  if (b.speed > 8) {
+    const targetAngle = Math.atan2(b.vy, b.vx);
+    let diff = targetAngle - b.angle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    b.angle += diff * Math.min(1, dt * 8);
+  }
+}
+
+function updateCamera(dt) {
+  const cam = state.camera;
+  const b = state.boat;
+  cam.x += (b.x - cam.x) * Math.min(1, dt * 4.5);
+  cam.y += (b.y - cam.y) * Math.min(1, dt * 4.5);
+}
+
+function updateFishing(dt) {
+  const f = state.fishing;
+  const b = state.boat;
+
+  if (f.mode === 'casting') {
+    f.castTimer += dt;
+    if (f.castTimer >= 0.45) {
+      // 着水: ボート前方にウキを配置
+      const castDist = 130;
+      f.bobber.x = b.x + Math.cos(b.angle) * castDist;
+      f.bobber.y = b.y + Math.sin(b.angle) * castDist;
+      spawnRipple(f.bobber.x, f.bobber.y, 0.9);
+      f.mode = 'waiting';
+      // つり具店「ヒット率アップ」で待ち時間が短縮される
+      const hitBonus = player.upgrades.hitRate * 0.35;
+      const waitMin = Math.max(0.4, 1.4 - hitBonus);
+      const waitRange = Math.max(0.6, 2.2 - hitBonus);
+      f.biteTimer = waitMin + Math.random() * waitRange;
+      fishBtn.textContent = '待機中';
+    }
+  } else if (f.mode === 'waiting') {
+    f.biteTimer -= dt;
+    if (f.biteTimer <= 0) {
+      f.mode = 'bite';
+      // つり具店「アタリ時間延長」で猶予が伸びる
+      f.biteTimer = 1.6 + player.upgrades.biteWindow * 0.4;
+      spawnRipple(f.bobber.x, f.bobber.y, 0.5);
+      fishBtn.textContent = 'いま引け！';
+      fishBtn.classList.add('bite');
+    }
+  } else if (f.mode === 'bite') {
+    f.biteTimer -= dt;
+    if (f.biteTimer <= 0) {
+      fishEscaped();
+    }
+  }
+}
+
+/* =========================================================
+   デバッグUI更新
+========================================================= */
+const stateLabels = {
+  idle_move: '移動中',
+  idle_still: '待機中',
+  casting: '釣り糸投入中',
+  waiting: 'アタリ待ち中',
+  bite: 'アタリ！(タップで巻く)'
+};
+
+function updateDebugUI() {
+  const f = state.fishing;
+  const b = state.boat;
+
+  let label;
+  if (f.mode === 'casting') label = stateLabels.casting;
+  else if (f.mode === 'waiting') label = stateLabels.waiting;
+  else if (f.mode === 'bite') label = stateLabels.bite;
+  else label = state.input.active ? stateLabels.idle_move : stateLabels.idle_still;
+
+  stateText.textContent = label;
+  posText.textContent = `${b.x.toFixed(0)}, ${b.y.toFixed(0)}`;
+  inputText.textContent = state.input.source;
+  angleText.textContent = `${((b.angle * 180 / Math.PI + 360) % 360).toFixed(0)}°`;
+  fishText.textContent = String(player.fish);
+}
+
+/* =========================================================
+   描画
+========================================================= */
+function drawWater() {
+  const cam = state.camera;
+
+  // ベースの海の色(グラデーション)
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#1b7fb0');
+  grad.addColorStop(0.5, '#0f6d9c');
+  grad.addColorStop(1, '#0a4f79');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 波模様(タイル状にスクロールする線)
+  const tile = 70;
+  const t = state.time;
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 2;
+
+  const offsetX = ((cam.x % tile) + tile) % tile;
+  const offsetY = ((cam.y * PROJ_Y % tile) + tile) % tile;
+
+  for (let y = -tile; y < H + tile; y += tile) {
+    const yy = y - offsetY;
+    ctx.beginPath();
+    for (let x = -tile; x <= W + tile; x += 10) {
+      const wob = Math.sin((x + cam.x) * 0.02 + t * 1.6 + yy * 0.05) * 4;
+      const px = x - offsetX;
+      const py = yy + wob;
+      if (x === -tile) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // キラキラした光の反射
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  for (let i = 0; i < 40; i++) {
+    const seed = i * 137.5;
+    const wx = Math.floor((cam.x + Math.sin(seed) * 900) / 60) * 60;
+    const wy = Math.floor((cam.y + Math.cos(seed) * 900) / 60) * 60;
+    const sp = worldToScreen(wx, wy, cam);
+    if (sp.x < -20 || sp.x > W + 20 || sp.y < -20 || sp.y > H + 20) continue;
+    const twinkle = (Math.sin(t * 2 + seed) + 1) / 2;
+    ctx.globalAlpha = 0.15 + twinkle * 0.35;
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y, 3, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawIsland(isl) {
+  const cam = state.camera;
+  const sp = worldToScreen(isl.x, isl.y, cam);
+  const r = isl.radius;
+  if (sp.x < -r - 120 || sp.x > W + r + 120 || sp.y < -r - 120 || sp.y > H + r + 120) return;
+
+  // 浅瀬(水色の帯)
+  ctx.fillStyle = 'rgba(150,220,235,0.55)';
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y, r * 1.18, r * 1.18 * PROJ_Y, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 砂浜
+  ctx.fillStyle = '#e8d19a';
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y, r, r * PROJ_Y, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 緑地
+  const greenR = r * 0.72;
+  ctx.fillStyle = isl.type === 'main' ? '#4c9a4f' : '#6fae5c';
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y - r * 0.06, greenR, greenR * PROJ_Y, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 陰影
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y + r * 0.15, greenR * 0.9, greenR * 0.9 * PROJ_Y, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 木/岩の装飾(固定シードで毎フレーム同じ位置に)
+  const decoCount = isl.type === 'main' ? 7 : 3;
+  for (let i = 0; i < decoCount; i++) {
+    const seed = isl.x * 13 + isl.y * 7 + i * 991;
+    const ang = (seed % 628) / 100;
+    const dist = ((seed * 3) % 100) / 100 * greenR * 0.7;
+    const dx = Math.cos(ang) * dist;
+    const dy = Math.sin(ang) * dist * PROJ_Y;
+    ctx.fillStyle = isl.type === 'main' ? '#2f6b34' : '#3f7a3d';
+    ctx.beginPath();
+    ctx.ellipse(sp.x + dx, sp.y + dy - r * 0.06, 6, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawIslands() {
+  ISLANDS.forEach(isl => {
+    drawIsland(isl);
+    if (isl.type === 'main') drawPortTown(isl);
+  });
+}
+
+/* =========================================================
+   港町(メイン島の桟橋・ショップ建物・街灯)
+========================================================= */
+function drawPortTown(isl) {
+  const cam = state.camera;
+
+  // 桟橋(スポーン側/南向きに海へ突き出す木製ドック)
+  const baseW = { x: 0, y: isl.radius - 15 };
+  const tipW = { x: 0, y: isl.radius + 150 };
+  const baseSp = worldToScreen(baseW.x, baseW.y, cam);
+  const tipSp = worldToScreen(tipW.x, tipW.y, cam);
+  const halfW = 36;
+
+  ctx.fillStyle = '#8a6a43';
+  ctx.beginPath();
+  ctx.moveTo(baseSp.x - halfW, baseSp.y);
+  ctx.lineTo(baseSp.x + halfW, baseSp.y);
+  ctx.lineTo(tipSp.x + halfW * 0.8, tipSp.y);
+  ctx.lineTo(tipSp.x - halfW * 0.8, tipSp.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#5c4326';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 板目のライン
+  ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    const t = i / 4;
+    const cxw = baseSp.x + (tipSp.x - baseSp.x) * t;
+    const cyw = baseSp.y + (tipSp.y - baseSp.y) * t;
+    const hw = halfW * (1 - t * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(cxw - hw, cyw);
+    ctx.lineTo(cxw + hw, cyw);
+    ctx.stroke();
+  }
+
+  // 杭(両側)
+  ctx.fillStyle = '#4a3620';
+  for (let i = 0; i <= 3; i++) {
+    const t = i / 3;
+    const cxw = baseSp.x + (tipSp.x - baseSp.x) * t;
+    const cyw = baseSp.y + (tipSp.y - baseSp.y) * t;
+    const hw = halfW * (1 - t * 0.2) + 4;
+    [-1, 1].forEach(side => {
+      ctx.beginPath();
+      ctx.arc(cxw + hw * side, cyw, 3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // ショップ建物
+  SHOPS.forEach(drawShopBuilding);
+
+  // 街灯(装飾・明滅)
+  const lamps = [{ x: -150, y: 320 }, { x: 150, y: 320 }, { x: 0, y: 400 }];
+  lamps.forEach(lp => {
+    const sp = worldToScreen(lp.x, lp.y, cam);
+    ctx.strokeStyle = '#3a3a3a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sp.x, sp.y);
+    ctx.lineTo(sp.x, sp.y - 18);
+    ctx.stroke();
+    const glow = 0.5 + Math.sin(state.time * 3 + lp.x) * 0.35;
+    ctx.fillStyle = `rgba(255,224,140,${0.4 + glow * 0.5})`;
+    ctx.beginPath(); ctx.arc(sp.x, sp.y - 20, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,224,140,0.15)';
+    ctx.beginPath(); ctx.arc(sp.x, sp.y - 20, 13, 0, Math.PI * 2); ctx.fill();
+  });
+}
+
+function drawShopBuilding(shop) {
+  const cam = state.camera;
+  const bx = shop.x * SHOP_BUILDING_SCALE;
+  const by = shop.y * SHOP_BUILDING_SCALE;
+  const sp = worldToScreen(bx, by, cam);
+  const unlocked = player.level >= shop.unlockLevel;
+
+  // 影
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y + 16, 26, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 壁
+  ctx.fillStyle = unlocked ? shop.color : '#8a8a8a';
+  ctx.fillRect(sp.x - 24, sp.y - 22, 48, 34);
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(sp.x - 24, sp.y - 22, 48, 34);
+
+  // 屋根
+  ctx.fillStyle = unlocked ? shop.roofColor : '#5c5c5c';
+  ctx.beginPath();
+  ctx.moveTo(sp.x - 30, sp.y - 22);
+  ctx.lineTo(sp.x, sp.y - 42);
+  ctx.lineTo(sp.x + 30, sp.y - 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.stroke();
+
+  // アイコン
+  ctx.font = '20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(shop.icon, sp.x, sp.y - 1);
+
+  // 名前ラベル
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+  ctx.lineWidth = 3;
+  ctx.strokeText(shop.name, sp.x, sp.y + 30);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(shop.name, sp.x, sp.y + 30);
+
+  if (!unlocked) {
+    ctx.font = '16px sans-serif';
+    ctx.fillText('🔒', sp.x + 22, sp.y - 26);
+  }
+}
+
+function drawRipples() {
+  const cam = state.camera;
+  ripples.forEach(r => {
+    const sp = worldToScreen(r.x, r.y, cam);
+    const progress = r.t / r.life;
+    const radius = 6 + progress * 46;
+    ctx.strokeStyle = `rgba(255,255,255,${(1 - progress) * 0.75})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y, radius, radius * PROJ_Y, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+}
+
+function drawBobber() {
+  const f = state.fishing;
+  if (f.mode !== 'waiting' && f.mode !== 'bite' && f.mode !== 'casting') return;
+  if (f.mode === 'casting') return;
+
+  const cam = state.camera;
+  const b = state.boat;
+  const sp = worldToScreen(f.bobber.x, f.bobber.y, cam);
+  const bob = Math.sin(state.time * (f.mode === 'bite' ? 14 : 3)) * (f.mode === 'bite' ? 6 : 3);
+
+  // 釣り糸
+  const boatTip = worldToScreen(
+    b.x + Math.cos(b.angle) * 26,
+    b.y + Math.sin(b.angle) * 26,
+    cam
+  );
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(boatTip.x, boatTip.y - 14);
+  ctx.lineTo(sp.x, sp.y + bob);
+  ctx.stroke();
+
+  // ウキ本体
+  ctx.save();
+  ctx.translate(sp.x, sp.y + bob);
+  ctx.fillStyle = f.mode === 'bite' ? '#ff5a3c' : '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 6, 6 * PROJ_Y, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e6362f';
+  ctx.beginPath();
+  ctx.ellipse(0, -3, 5, 3 * PROJ_Y, 0, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  if (f.mode === 'bite') {
+    ctx.fillStyle = '#fff2c2';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', sp.x, sp.y - 22 + bob);
+  }
+}
+
+function drawBoatShadow(sp, scale) {
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y + 6, 24 * scale, 10 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawBoat() {
+  const cam = state.camera;
+  const b = state.boat;
+  const sp = worldToScreen(b.x, b.y, cam);
+
+  drawBoatShadow(sp, 1);
+
+  ctx.save();
+  ctx.translate(sp.x, sp.y);
+  ctx.rotate(b.angle);
+  // 縦方向のみ圧縮するため、回転後にY方向を軽く補正
+  ctx.scale(1, PROJ_Y + 0.38);
+
+  // 船体
+  ctx.fillStyle = '#8a5a34';
+  ctx.beginPath();
+  ctx.moveTo(30, 0);
+  ctx.quadraticCurveTo(18, -16, -22, -14);
+  ctx.quadraticCurveTo(-30, 0, -22, 14);
+  ctx.quadraticCurveTo(18, 16, 30, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#5c3a1f';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 船内
+  ctx.fillStyle = '#c98f52';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 16, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 船首の目印
+  ctx.fillStyle = '#ffe27a';
+  ctx.beginPath();
+  ctx.arc(24, 0, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  // 進行の航跡(波しぶき)
+  if (b.speed > 20) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? 1 : -1;
+      const wx = b.x - Math.cos(b.angle) * 22 + Math.cos(b.angle + Math.PI / 2) * 10 * side;
+      const wy = b.y - Math.sin(b.angle) * 22 + Math.sin(b.angle + Math.PI / 2) * 10 * side;
+      const wsp = worldToScreen(wx, wy, cam);
+      ctx.beginPath();
+      ctx.arc(wsp.x, wsp.y, 3 + Math.sin(state.time * 10 + i) * 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+}
+
+/* =========================================================
+   マルチプレイ: リモートプレイヤー描画
+========================================================= */
+function drawBoatAt(wx, wy, angle, color) {
+  const cam = state.camera;
+  const sp = worldToScreen(wx, wy, cam);
+  drawBoatShadow(sp, 1);
+
+  ctx.save();
+  ctx.translate(sp.x, sp.y);
+  ctx.rotate(angle);
+  ctx.scale(1, PROJ_Y + 0.38);
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(30, 0);
+  ctx.quadraticCurveTo(18, -16, -22, -14);
+  ctx.quadraticCurveTo(-30, 0, -22, 14);
+  ctx.quadraticCurveTo(18, 16, 30, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 16, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffe27a';
+  ctx.beginPath();
+  ctx.arc(24, 0, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRemoteBobber(rp) {
+  if (rp.fishingMode !== 'waiting' && rp.fishingMode !== 'bite') return;
+  const cam = state.camera;
+  const sp = worldToScreen(rp.bx, rp.by, cam);
+  const bob = Math.sin(state.time * (rp.fishingMode === 'bite' ? 14 : 3)) * (rp.fishingMode === 'bite' ? 6 : 3);
+  const boatTip = worldToScreen(
+    rp.renderX + Math.cos(rp.renderAngle) * 26,
+    rp.renderY + Math.sin(rp.renderAngle) * 26,
+    cam
+  );
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(boatTip.x, boatTip.y - 14);
+  ctx.lineTo(sp.x, sp.y + bob);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(sp.x, sp.y + bob);
+  ctx.fillStyle = rp.fishingMode === 'bite' ? '#ff5a3c' : '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 5, 5 * PROJ_Y, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRemoteNameTag(rp) {
+  const cam = state.camera;
+  const sp = worldToScreen(rp.renderX, rp.renderY, cam);
+  const label = `${rp.name || 'プレイヤー'} Lv.${rp.level || 1}`;
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+  ctx.lineWidth = 3;
+  ctx.strokeText(label, sp.x, sp.y - 32);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(label, sp.x, sp.y - 32);
+}
+
+function drawRemotePlayers() {
+  remotePlayers.forEach(rp => {
+    drawRemoteBobber(rp);
+    drawBoatAt(rp.renderX, rp.renderY, rp.renderAngle, rp.color);
+    drawRemoteNameTag(rp);
+  });
+}
+
+function render() {
+  drawWater();
+  drawIslands();
+  drawRipples();
+  drawRemotePlayers();
+  drawBobber();
+  drawBoat();
+  drawLevelUpParticles();
+  drawMinimap();
+  if (mapOpen) drawFullMap();
+}
+
+/* =========================================================
+   ミニマップ(常時表示・右上)
+========================================================= */
+const minimapCanvas = document.getElementById('minimapCanvas');
+const minimapCtx = minimapCanvas.getContext('2d');
+const MINIMAP_CSS_SIZE = 130;
+const MINIMAP_RADIUS = 60;       // 描画半径(px)
+const MINIMAP_WORLD_RADIUS = 1900; // ミニマップが映すワールド範囲(半径)
+
+function initMinimapCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  minimapCanvas.width = MINIMAP_CSS_SIZE * dpr;
+  minimapCanvas.height = MINIMAP_CSS_SIZE * dpr;
+  minimapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+initMinimapCanvas();
+
+function drawMinimap() {
+  const m = minimapCtx;
+  const cx = MINIMAP_CSS_SIZE / 2, cy = MINIMAP_CSS_SIZE / 2;
+  const b = state.boat;
+  const scale = MINIMAP_RADIUS / MINIMAP_WORLD_RADIUS;
+
+  m.clearRect(0, 0, MINIMAP_CSS_SIZE, MINIMAP_CSS_SIZE);
+  m.fillStyle = '#0f6d9c';
+  m.beginPath(); m.arc(cx, cy, MINIMAP_RADIUS + 4, 0, Math.PI * 2); m.fill();
+
+  // 島(プレイヤー中心の相対座標で追従表示)
+  ISLANDS.forEach(isl => {
+    const dx = (isl.x - b.x) * scale;
+    const dy = (isl.y - b.y) * scale;
+    if (Math.hypot(dx, dy) > MINIMAP_RADIUS + 8) return;
+    const r = Math.max(3, isl.radius * scale);
+    m.fillStyle = isl.type === 'main' ? '#4c9a4f' : '#c9a15a';
+    m.beginPath();
+    m.arc(cx + dx, cy + dy, r, 0, Math.PI * 2);
+    m.fill();
+    m.strokeStyle = 'rgba(255,255,255,0.4)';
+    m.lineWidth = 1;
+    m.stroke();
+  });
+
+  // 自船(常に中心・向き付き)
+  m.save();
+  m.translate(cx, cy);
+  m.rotate(b.angle);
+  m.fillStyle = '#ffe27a';
+  m.beginPath();
+  m.moveTo(7, 0); m.lineTo(-5, -5); m.lineTo(-5, 5); m.closePath();
+  m.fill();
+  m.strokeStyle = '#40260a'; m.lineWidth = 1; m.stroke();
+  m.restore();
+
+  // 他プレイヤー
+  remotePlayers.forEach(rp => {
+    const dx = (rp.renderX - b.x) * scale;
+    const dy = (rp.renderY - b.y) * scale;
+    if (Math.hypot(dx, dy) > MINIMAP_RADIUS + 8) return;
+    m.save();
+    m.translate(cx + dx, cy + dy);
+    m.rotate(rp.renderAngle);
+    m.fillStyle = rp.color;
+    m.beginPath();
+    m.moveTo(6, 0); m.lineTo(-4, -4); m.lineTo(-4, 4); m.closePath();
+    m.fill();
+    m.restore();
+  });
+
+  // 外枠
+  m.strokeStyle = 'rgba(255,255,255,0.55)';
+  m.lineWidth = 2;
+  m.beginPath(); m.arc(cx, cy, MINIMAP_RADIUS + 3, 0, Math.PI * 2); m.stroke();
+}
+
+/* =========================================================
+   全体マップ(トグル表示のオーバーレイ)
+========================================================= */
+const mapOverlay = document.getElementById('mapOverlay');
+const mapBtn = document.getElementById('mapBtn');
+const mapCloseBtn = document.getElementById('mapCloseBtn');
+const fullMapCanvas = document.getElementById('fullMapCanvas');
+const fullMapCtx = fullMapCanvas.getContext('2d');
+const WORLD_MAP_EXTENT = 2600; // 全体マップに映すワールド半径
+
+let mapOpen = false;
+
+function resizeFullMapCanvas() {
+  const rect = fullMapCanvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  fullMapCanvas.width = Math.max(1, rect.width * dpr);
+  fullMapCanvas.height = Math.max(1, rect.height * dpr);
+  fullMapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function toggleMap() {
+  mapOpen = !mapOpen;
+  mapOverlay.classList.toggle('show', mapOpen);
+  if (mapOpen) {
+    requestAnimationFrame(() => { resizeFullMapCanvas(); drawFullMap(); });
+  }
+}
+
+mapBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); toggleMap(); });
+mapCloseBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); toggleMap(); });
+mapOverlay.addEventListener('pointerdown', (e) => { if (e.target === mapOverlay) toggleMap(); });
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyM') toggleMap();
+});
+window.addEventListener('resize', () => { if (mapOpen) resizeFullMapCanvas(); });
+
+function drawFullMap() {
+  const w = fullMapCanvas.clientWidth, h = fullMapCanvas.clientHeight;
+  if (!w || !h) return;
+  const fx = fullMapCtx;
+  fx.clearRect(0, 0, w, h);
+
+  const grad = fx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#1b7fb0');
+  grad.addColorStop(1, '#0a4f79');
+  fx.fillStyle = grad;
+  fx.fillRect(0, 0, w, h);
+
+  const scale = (Math.min(w, h) / 2 / WORLD_MAP_EXTENT) * 0.92;
+  const cx = w / 2, cy = h / 2;
+
+  // 装飾グリッド
+  fx.strokeStyle = 'rgba(255,255,255,0.08)';
+  fx.lineWidth = 1;
+  for (let gx = -WORLD_MAP_EXTENT; gx <= WORLD_MAP_EXTENT; gx += 400) {
+    fx.beginPath(); fx.moveTo(cx + gx * scale, 0); fx.lineTo(cx + gx * scale, h); fx.stroke();
+  }
+  for (let gy = -WORLD_MAP_EXTENT; gy <= WORLD_MAP_EXTENT; gy += 400) {
+    fx.beginPath(); fx.moveTo(0, cy + gy * scale); fx.lineTo(w, cy + gy * scale); fx.stroke();
+  }
+
+  // 島
+  ISLANDS.forEach(isl => {
+    const x = cx + isl.x * scale, y = cy + isl.y * scale;
+    const r = Math.max(4, isl.radius * scale);
+    fx.fillStyle = 'rgba(150,220,235,0.5)';
+    fx.beginPath(); fx.arc(x, y, r * 1.2, 0, Math.PI * 2); fx.fill();
+    fx.fillStyle = isl.type === 'main' ? '#4c9a4f' : '#c9a15a';
+    fx.beginPath(); fx.arc(x, y, r, 0, Math.PI * 2); fx.fill();
+    fx.strokeStyle = 'rgba(255,255,255,0.6)'; fx.lineWidth = 1.5; fx.stroke();
+    fx.fillStyle = '#fff'; fx.font = 'bold 11px sans-serif'; fx.textAlign = 'center';
+    fx.fillText(isl.name, x, y - r - 8);
+  });
+
+  // 自船 + パルス
+  const b = state.boat;
+  const px = cx + b.x * scale, py = cy + b.y * scale;
+
+  // 他プレイヤー
+  remotePlayers.forEach(rp => {
+    const x = cx + rp.renderX * scale, y = cy + rp.renderY * scale;
+    fx.save();
+    fx.translate(x, y);
+    fx.rotate(rp.renderAngle);
+    fx.fillStyle = rp.color;
+    fx.beginPath();
+    fx.moveTo(8, 0); fx.lineTo(-5, -5); fx.lineTo(-5, 5); fx.closePath();
+    fx.fill();
+    fx.strokeStyle = 'rgba(255,255,255,0.6)'; fx.lineWidth = 1; fx.stroke();
+    fx.restore();
+    fx.fillStyle = '#fff'; fx.font = 'bold 10px sans-serif'; fx.textAlign = 'center';
+    fx.fillText(rp.name || '', x, y - 12);
+  });
+
+  fx.strokeStyle = 'rgba(255,226,122,0.6)';
+  fx.lineWidth = 2;
+  fx.beginPath();
+  fx.arc(px, py, 14 + Math.sin(state.time * 4) * 3, 0, Math.PI * 2);
+  fx.stroke();
+
+  fx.save();
+  fx.translate(px, py);
+  fx.rotate(b.angle);
+  fx.fillStyle = '#ffe27a';
+  fx.beginPath();
+  fx.moveTo(10, 0); fx.lineTo(-7, -7); fx.lineTo(-7, 7); fx.closePath();
+  fx.fill();
+  fx.strokeStyle = '#40260a'; fx.lineWidth = 1.5; fx.stroke();
+  fx.restore();
+}
+
+updatePlayerStatusUI();
+requestAnimationFrame(update);
+
+})();
+</script>
+</body>
+</html>
